@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://toolbox.example/</loc></url>
+  <url><loc>https://toolbox.example/tools</loc></url>
+  <url><loc>https://toolbox.example/categories</loc></url>
+  <url><loc>https://toolbox.example/about</loc></url>
+  <url><loc>https://toolbox.example/contact</loc></url>
+  <url><loc>https://toolbox.example/privacy</loc></url>
+  <url><loc>https://toolbox.example/terms</loc></url>
+  <url><loc>https://toolbox.example/disclaimer</loc></url>
+</urlset>

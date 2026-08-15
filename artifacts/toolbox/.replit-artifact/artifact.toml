@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "ToolBox"
+description = "A fast, privacy-friendly collection of free online tools for images, text, calculations, developer tasks, and everyday utilities — no account required."
+version = "1.0.0"
+id = "artifacts/toolbox"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 23584
+
+[services.development]
+run = "pnpm --filter @workspace/toolbox run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/toolbox", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/toolbox/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "23584"
+BASE_PATH = "/"
