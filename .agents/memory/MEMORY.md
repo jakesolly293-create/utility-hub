@@ -1,0 +1,1 @@
+- [Wouter query parsing](wouter-query-parsing.md) — read browser search parameters directly when initial query state must survive artifact routing.
