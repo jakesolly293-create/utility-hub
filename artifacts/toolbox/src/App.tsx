@@ -107,7 +107,18 @@ function Shell({ children }: { children: ReactNode }) { return <div className="g
 function Ad({ className = '' }: { className?: string }) { return <div className={`flex min-h-[84px] items-center justify-center rounded-xl border border-dashed border-border bg-muted/30 ${className}`}><span className="eyebrow text-muted-foreground/70">Advertisement</span></div>; }
 
 function SearchBox({ value, onChange, onSubmit, placeholder = 'Search tools...' }: { value: string; onChange: (v: string) => void; onSubmit?: () => void; placeholder?: string }) {
-  return <label className="group flex h-14 items-center gap-3 rounded-2xl border border-border bg-card px-4 shadow-[0_7px_24px_hsl(204_31%_18%/_.05)] transition focus-within:border-primary/60 focus-within:ring-4 focus-within:ring-primary/10"><Search size={19} className="shrink-0 text-muted-foreground" /><input value={value} onChange={e => onChange(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); onSubmit?.(); } }} className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground/70" placeholder={placeholder} aria-label={placeholder} data-testid="input-search" />{value && <button type="button" onClick={() => onChange('')} className="text-muted-foreground hover:text-foreground" aria-label="Clear search" data-testid="button-clear-search"><X size={17} /></button>}<kbd className="hidden rounded-md border border-border bg-muted px-2 py-1 font-mono text-[10px] text-muted-foreground sm:block">/</kbd></label>;
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const focusSearch = (event: KeyboardEvent) => {
+      if (event.key === '/' && event.target instanceof HTMLElement && !['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) {
+        event.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', focusSearch);
+    return () => window.removeEventListener('keydown', focusSearch);
+  }, []);
+  return <label className="group flex h-14 items-center gap-3 rounded-2xl border border-border bg-card px-4 shadow-[0_7px_24px_hsl(204_31%_18%/_.05)] transition focus-within:border-primary/60 focus-within:ring-4 focus-within:ring-primary/10"><Search size={19} className="shrink-0 text-muted-foreground" /><input ref={inputRef} value={value} onChange={e => onChange(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); onSubmit?.(); } }} className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground/70" placeholder={placeholder} aria-label={placeholder} data-testid="input-search" />{value && <button type="button" onClick={() => onChange('')} className="text-muted-foreground hover:text-foreground" aria-label="Clear search" data-testid="button-clear-search"><X size={17} /></button>}<kbd className="hidden rounded-md border border-border bg-muted px-2 py-1 font-mono text-[10px] text-muted-foreground sm:block">/</kbd></label>;
 }
 
 function ToolCard({ tool }: { tool: Tool }) {
@@ -201,7 +212,22 @@ function buildImagePdf(jpeg: Uint8Array, width: number, height: number) {
 
 function ImageTool({ slug }: { slug: string }) {
   const [file, setFile] = useState<File | null>(null); const [src, setSrc] = useState(''); const [result, setResult] = useState<{ url: string; bytes: number; type: string; width: number; height: number } | null>(null); const [error, setError] = useState(''); const [quality, setQuality] = useState('0.75'); const [width, setWidth] = useState(''); const inputRef = useRef<HTMLInputElement>(null);
-  const process = (f: File) => { if (!f.type.startsWith('image/')) { setError('Please choose a JPG, PNG, GIF, or WebP image.'); return; } setError(''); setFile(f); const reader = new FileReader(); reader.onload = () => setSrc(String(reader.result)); reader.readAsDataURL(f); setResult(null); };
+  const process = (f: File) => {
+    if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(f.type)) {
+      setError('Please choose a JPG, PNG, GIF, or WebP image.');
+      setFile(null);
+      setSrc('');
+      setResult(null);
+      return;
+    }
+    setError('');
+    setFile(f);
+    const reader = new FileReader();
+    reader.onload = () => setSrc(String(reader.result));
+    reader.onerror = () => setError('This image could not be read. Please choose another file.');
+    reader.readAsDataURL(f);
+    setResult(null);
+  };
   const onDrop = (e: DragEvent<HTMLDivElement>) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) process(f); };
   const run = () => {
     if (!file || !src) return;
@@ -219,11 +245,18 @@ function ImageTool({ slug }: { slug: string }) {
         w = Number(width);
         h = Math.max(1, Math.round(image.naturalHeight * w / image.naturalWidth));
       }
+      if (slug === 'image-cropper') {
+        const side = Math.min(w, h);
+        w = side;
+        h = side;
+      }
       const type = slug === 'jpg-to-png'
         ? 'image/png'
         : slug === 'png-to-jpg' || slug === 'image-to-pdf'
           ? 'image/jpeg'
           : file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+      canvas.width = w;
+      canvas.height = h;
       const context = canvas.getContext('2d');
       if (!context) {
         setError('Your browser could not create an image canvas. Try a different browser.');
@@ -234,31 +267,21 @@ function ImageTool({ slug }: { slug: string }) {
         context.fillRect(0, 0, w, h);
       }
       if (slug === 'image-cropper') {
-        const side = Math.min(w, h);
-        const sx = (w - side) / 2;
-        const sy = (h - side) / 2;
-        canvas.width = side;
-        canvas.height = side;
-        if (type === 'image/jpeg') {
-          context.fillStyle = '#ffffff';
-          context.fillRect(0, 0, side, side);
-        }
+        const side = image.naturalWidth < image.naturalHeight ? image.naturalWidth : image.naturalHeight;
+        const sx = (image.naturalWidth - side) / 2;
+        const sy = (image.naturalHeight - side) / 2;
         context.drawImage(image, sx, sy, side, side, 0, 0, side, side);
-        w = side;
-        h = side;
       } else {
-        canvas.width = w;
-        canvas.height = h;
-        if (type === 'image/jpeg') {
-          context.fillStyle = '#ffffff';
-          context.fillRect(0, 0, w, h);
-        }
         context.drawImage(image, 0, 0, w, h);
       }
-      const url = canvas.toDataURL(type, Number(quality));
-      const encoded = url.split(',')[1] || '';
-      const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0;
-      setResult({ url, bytes: Math.max(0, Math.floor(encoded.length * 3 / 4) - padding), type, width: w, height: h });
+       try {
+         const url = canvas.toDataURL(type, Number(quality));
+         const encoded = url.split(',')[1] || '';
+         const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0;
+         setResult({ url, bytes: Math.max(0, Math.floor(encoded.length * 3 / 4) - padding), type, width: w, height: h });
+       } catch {
+         setError('This image is too large or uses a format your browser cannot export.');
+       }
     };
     image.onerror = () => setError('This image could not be opened. Please choose another file.');
     image.src = src;
@@ -286,11 +309,11 @@ function ImageTool({ slug }: { slug: string }) {
 }
 
 function TextTool({ slug }: { slug: string }) {
-  const [text, setText] = useState(''); const [mode, setMode] = useState('sentence'); const [result, setResult] = useState('');
+  const [text, setText] = useState(''); const [mode, setMode] = useState('sentence'); const [result, setResult] = useState<string | null>(null);
   const words = text.trim() ? text.trim().split(/\s+/).length : 0; const chars = text.length; const lines = text ? text.split(/\r?\n/).length : 0;
   const convert = () => { let out = text; if (slug === 'case-converter') { out = mode === 'upper' ? text.toUpperCase() : mode === 'lower' ? text.toLowerCase() : mode === 'title' ? text.toLowerCase().replace(/\b\w/g, c => c.toUpperCase()) : text.toLowerCase().replace(/(^\s*\w|[.!?]\s+\w)/g, c => c.toUpperCase()); } else if (slug === 'remove-duplicate-lines') out = [...new Set(text.split(/\r?\n/).map(x => x.trim()).filter(Boolean))].join('\n'); setResult(out); };
-  const display = result || text;
-  return <div className="space-y-4"><textarea value={text} onChange={e => { setText(e.target.value); setResult(''); }} placeholder={slug === 'remove-duplicate-lines' ? 'Paste lines here…' : 'Start typing or paste text here…'} className="min-h-[230px] w-full resize-y rounded-2xl border border-input bg-background p-4 text-sm leading-6 outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10" data-testid="textarea-text-tool" />{slug === 'case-converter' && <div className="flex flex-wrap gap-2">{[['sentence', 'Sentence case'], ['upper', 'UPPERCASE'], ['lower', 'lowercase'], ['title', 'Title Case']].map(([v, l]) => <button key={v} onClick={() => setMode(v)} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${mode === v ? 'border-primary bg-secondary text-primary' : 'border-border text-muted-foreground'}`} data-testid={`button-case-${v}`}>{l}</button>)}</div>}<div className="grid grid-cols-3 gap-2 rounded-xl bg-muted p-3 text-center text-xs text-muted-foreground"><span><strong className="block text-lg text-foreground">{words}</strong>words</span><span><strong className="block text-lg text-foreground">{chars}</strong>characters</span><span><strong className="block text-lg text-foreground">{lines}</strong>lines</span></div>{result && <div className="rounded-2xl border border-primary/30 bg-secondary/30 p-4"><div className="flex items-center justify-between"><p className="eyebrow text-primary">Result</p><button onClick={() => navigator.clipboard?.writeText(result)} className="text-muted-foreground hover:text-primary" aria-label="Copy result" data-testid="button-copy-text-result"><Copy size={16} /></button></div><p className="mt-3 whitespace-pre-wrap text-sm leading-6">{display}</p></div>}<div className="flex flex-wrap gap-3"><button disabled={!text} onClick={convert} className="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-40" data-testid="button-process-text"><Sparkles size={16} /> {slug === 'remove-duplicate-lines' ? 'Remove duplicates' : 'Convert text'}</button><button onClick={() => { setText(''); setResult(''); }} className="inline-flex h-11 items-center gap-2 rounded-xl border border-border px-4 text-sm font-semibold hover:bg-muted" data-testid="button-reset-text"><RotateCcw size={15} /> Reset</button></div></div>;
+  const display = result ?? text;
+  return <div className="space-y-4"><textarea value={text} onChange={e => { setText(e.target.value); setResult(null); }} placeholder={slug === 'remove-duplicate-lines' ? 'Paste lines here…' : 'Start typing or paste text here…'} className="min-h-[230px] w-full resize-y rounded-2xl border border-input bg-background p-4 text-sm leading-6 outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10" data-testid="textarea-text-tool" />{slug === 'case-converter' && <div className="flex flex-wrap gap-2">{[['sentence', 'Sentence case'], ['upper', 'UPPERCASE'], ['lower', 'lowercase'], ['title', 'Title Case']].map(([v, l]) => <button key={v} onClick={() => setMode(v)} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${mode === v ? 'border-primary bg-secondary text-primary' : 'border-border text-muted-foreground'}`} data-testid={`button-case-${v}`}>{l}</button>)}</div>}<div className="grid grid-cols-3 gap-2 rounded-xl bg-muted p-3 text-center text-xs text-muted-foreground"><span><strong className="block text-lg text-foreground">{words}</strong>words</span><span><strong className="block text-lg text-foreground">{chars}</strong>characters</span><span><strong className="block text-lg text-foreground">{lines}</strong>lines</span></div>{result !== null && <div className="rounded-2xl border border-primary/30 bg-secondary/30 p-4"><div className="flex items-center justify-between"><p className="eyebrow text-primary">Result</p><button onClick={() => navigator.clipboard?.writeText(result)} className="text-muted-foreground hover:text-primary" aria-label="Copy result" data-testid="button-copy-text-result"><Copy size={16} /></button></div><p className="mt-3 whitespace-pre-wrap text-sm leading-6">{display}</p></div>}<div className="flex flex-wrap gap-3"><button disabled={!text} onClick={convert} className="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-40" data-testid="button-process-text"><Sparkles size={16} /> {slug === 'remove-duplicate-lines' ? 'Remove duplicates' : 'Convert text'}</button><button onClick={() => { setText(''); setResult(null); }} className="inline-flex h-11 items-center gap-2 rounded-xl border border-border px-4 text-sm font-semibold hover:bg-muted" data-testid="button-reset-text"><RotateCcw size={15} /> Reset</button></div></div>;
 }
 
 function NumberInput({ label, value, onChange, placeholder = '0' }: { label: string; value: string; onChange: (x: string) => void; placeholder?: string }) { return <label className="block text-sm font-medium">{label}<input type="number" value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} className="mt-2 h-11 w-full rounded-lg border border-input bg-background px-3 outline-none focus:border-primary" data-testid={`input-${label.toLowerCase().replaceAll(' ', '-')}`} /></label>; }
@@ -299,53 +322,52 @@ function evaluateExpression(expression: string) {
   const compact = expression.replace(/\s+/g, '');
   const tokens = compact.match(/(?:\d+(?:\.\d*)?|\.\d+|[()+\-*/%])/g);
   if (!tokens || tokens.join('') !== compact) throw new Error('Invalid expression');
-  const values: number[] = [];
-  const operators: string[] = [];
-  const precedence: Record<string, number> = { '+': 1, '-': 1, '*': 2, '/': 2, '%': 2 };
-  const apply = () => {
-    const operator = operators.pop();
-    const right = values.pop();
-    const left = values.pop();
-    if (!operator || left === undefined || right === undefined) throw new Error('Invalid expression');
-    if (operator === '/' && right === 0) throw new Error('Cannot divide by zero');
-    const result = operator === '+' ? left + right : operator === '-' ? left - right : operator === '*' ? left * right : operator === '/' ? left / right : left % right;
-    if (!Number.isFinite(result)) throw new Error('Invalid result');
-    values.push(result);
-  };
-  let expectsValue = true;
-  tokens.forEach(token => {
-    if (/^(?:\d|\.)/.test(token)) {
-      values.push(Number(token));
-      expectsValue = false;
-    } else if (token === '(') {
-      operators.push(token);
-      expectsValue = true;
-    } else if (token === ')') {
-      while (operators.length && operators.at(-1) !== '(') apply();
-      if (operators.pop() !== '(' || expectsValue) throw new Error('Invalid expression');
-      expectsValue = false;
-    } else {
-      if (expectsValue && token === '-') {
-        values.push(0);
-      } else if (expectsValue) {
-        throw new Error('Invalid expression');
-      }
-      while (operators.length) {
-        const top = operators[operators.length - 1];
-        if (top === '(' || precedence[top] < precedence[token]) break;
-        apply();
-      }
-      operators.push(token);
-      expectsValue = true;
+  let index = 0;
+  const peek = () => tokens[index];
+  const consume = () => tokens[index++];
+  const parsePrimary = (): number => {
+    const token = peek();
+    if (token === '+' || token === '-') {
+      consume();
+      const value = parsePrimary();
+      return token === '-' ? -value : value;
     }
-  });
-  if (expectsValue) throw new Error('Invalid expression');
-  while (operators.length) {
-    if (operators.at(-1) === '(') throw new Error('Invalid expression');
-    apply();
+    if (token === '(') {
+      consume();
+      const value = parseAdditive();
+      if (consume() !== ')') throw new Error('Invalid expression');
+      return value;
+    }
+    if (!token || !/^(?:\d|\.)/.test(token)) throw new Error('Invalid expression');
+    consume();
+    const value = Number(token);
+    if (!Number.isFinite(value)) throw new Error('Invalid expression');
+    return value;
+  };
+  const parseMultiplicative = (): number => {
+    let value = parsePrimary();
+    while (peek() === '*' || peek() === '/' || peek() === '%') {
+      const operator = consume();
+      const right = parsePrimary();
+      if (operator === '/' && right === 0) throw new Error('Cannot divide by zero');
+      value = operator === '*' ? value * right : operator === '/' ? value / right : value % right;
+      if (!Number.isFinite(value)) throw new Error('Invalid result');
+    }
+    return value;
+  };
+  function parseAdditive(): number {
+    let value = parseMultiplicative();
+    while (peek() === '+' || peek() === '-') {
+      const operator = consume();
+      const right = parseMultiplicative();
+      value = operator === '+' ? value + right : value - right;
+      if (!Number.isFinite(value)) throw new Error('Invalid result');
+    }
+    return value;
   }
-  if (values.length !== 1 || !Number.isFinite(values[0])) throw new Error('Invalid expression');
-  return values[0];
+  const value = parseAdditive();
+  if (index !== tokens.length || !Number.isFinite(value)) throw new Error('Invalid expression');
+  return value;
 }
 
 function encodeBase64(value: string) {
@@ -369,16 +391,17 @@ function CalculatorTool({ slug }: { slug: string }) {
     const z = Number(c);
     if (slug === 'basic-calculator') {
       try {
+        if (!a.trim()) throw new Error('Empty expression');
         setResult(`Result: ${evaluateExpression(a)}`);
       } catch {
         setResult('Please enter a valid expression.');
       }
     } else if (slug === 'percentage-calculator') {
-      setResult(Number.isFinite(x) && Number.isFinite(y) ? `${((x * y) / 100).toFixed(2)} — ${y}% of ${x}` : 'Enter two valid numbers.');
+      setResult(a.trim() && b.trim() && Number.isFinite(x) && Number.isFinite(y) ? `${((x * y) / 100).toFixed(2)} — ${y}% of ${x}` : 'Enter two valid numbers.');
     } else if (slug === 'discount-calculator') {
-      setResult(Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 ? `You save ${(x * y / 100).toFixed(2)}. Final price: ${(x - x * y / 100).toFixed(2)}` : 'Enter a valid price and discount.');
+      setResult(a.trim() && b.trim() && Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && y <= 100 ? `You save ${(x * y / 100).toFixed(2)}. Final price: ${(x - x * y / 100).toFixed(2)}` : 'Enter a valid price and discount from 0 to 100%.');
     } else if (slug === 'gst-calculator') {
-      setResult(Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 ? `GST: ${(x * y / 100).toFixed(2)}. Total: ${(x + x * y / 100).toFixed(2)}` : 'Enter a valid price and GST rate.');
+      setResult(a.trim() && b.trim() && Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 ? `GST: ${(x * y / 100).toFixed(2)}. Total: ${(x + x * y / 100).toFixed(2)}` : 'Enter a valid price and GST rate.');
     } else if (slug === 'emi-calculator') {
       const r = y / 1200;
       const n = z * 12;
@@ -386,7 +409,7 @@ function CalculatorTool({ slug }: { slug: string }) {
         setResult('Enter a valid loan amount, interest rate, and term.');
       } else {
         const emi = r ? x * r * Math.pow(1 + r, n) / (Math.pow(1 + r, n) - 1) : x / n;
-        setResult(`Monthly EMI: ${emi.toFixed(2)} · Total interest: ${(emi * n - x).toFixed(2)}`);
+        setResult(Number.isFinite(emi) ? `Monthly EMI: ${emi.toFixed(2)} · Total interest: ${(emi * n - x).toFixed(2)}` : 'Enter smaller, valid loan values.');
       }
     } else if (slug === 'age-calculator') {
       const birth = new Date(`${date}T00:00:00`);
@@ -430,13 +453,63 @@ function DeveloperTool({ slug }: { slug: string }) {
 
 function PasswordTool() { const [length, setLength] = useState('18'); const [password, setPassword] = useState(''); const generate = () => { const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*'; const arr = new Uint32Array(Number(length)); crypto.getRandomValues(arr); setPassword([...arr].map(n => chars[n % chars.length]).join('')); }; return <div className="space-y-5"><div className="flex items-center justify-between"><label className="text-sm font-medium">Length <span className="text-muted-foreground">{length}</span><input value={length} onChange={e => setLength(e.target.value)} type="range" min="8" max="48" className="mt-3 block w-56 accent-[hsl(var(--primary))]" data-testid="input-password-length" /></label><LockKeyhole size={28} className="text-primary" /></div><div className="flex min-h-14 items-center justify-between gap-3 rounded-xl border border-input bg-muted px-4 font-mono text-sm break-all">{password || <span className="text-muted-foreground">Your private password appears here</span>}{password && <button onClick={() => navigator.clipboard?.writeText(password)} aria-label="Copy password" className="shrink-0 text-primary" data-testid="button-copy-password"><Copy size={17} /></button>}</div><div className="flex gap-3"><button onClick={generate} className="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground" data-testid="button-generate-password"><RefreshCw size={16} /> Generate</button><button onClick={() => setPassword('')} className="inline-flex h-11 items-center gap-2 rounded-xl border border-border px-4 text-sm font-semibold hover:bg-muted" data-testid="button-reset-password"><RotateCcw size={15} /> Reset</button></div></div>; }
 
-function QRTool() { const [value, setValue] = useState(''); const canvasRef = useRef<HTMLCanvasElement>(null); const draw = () => { const c = canvasRef.current; if (!c || !value) return; void QRCode.toCanvas(c, value, { errorCorrectionLevel: 'M', margin: 2, width: 256, color: { dark: '#14272a', light: '#fbfaf6' } }); }; useEffect(() => { if (!value) { const c = canvasRef.current; if (c) c.width = c.height = 0; return; } draw(); }, [value]); const download = () => { const a = document.createElement('a'); a.href = canvasRef.current?.toDataURL() || ''; a.download = 'toolbox-qr-code.png'; a.click(); }; return <div className="space-y-5"><label className="block text-sm font-medium">Text or URL<input value={value} onChange={e => setValue(e.target.value)} placeholder="https://example.com" className="mt-2 h-12 w-full rounded-lg border border-input bg-background px-3 outline-none focus:border-primary" data-testid="input-qr-value" /></label><div className="grid place-items-center rounded-2xl bg-muted p-8"><canvas ref={canvasRef} className={`size-56 max-w-full ${value ? '' : 'hidden'}`} aria-label="Generated QR code" data-testid="canvas-qr" />{!value && <div className="py-12 text-center text-sm text-muted-foreground"><QrCode className="mx-auto mb-3" />Your code will appear here</div>}</div><div className="flex gap-3"><button onClick={draw} disabled={!value} className="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-40" data-testid="button-generate-qr"><QrCode size={16} /> Generate</button>{value && <button onClick={download} className="inline-flex h-11 items-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold text-accent-foreground" data-testid="button-download-qr"><Download size={16} /> Download PNG</button>}</div></div>; }
+function QRTool() {
+  const [value, setValue] = useState('');
+  const [error, setError] = useState('');
+  const [generated, setGenerated] = useState(false);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const draw = async () => {
+    const canvas = canvasRef.current;
+    if (!canvas || !value.trim()) return;
+    try {
+      setError('');
+      await QRCode.toCanvas(canvas, value, { errorCorrectionLevel: 'M', margin: 2, width: 256, color: { dark: '#14272a', light: '#fbfaf6' } });
+      setGenerated(true);
+    } catch {
+      setGenerated(false);
+      setError('This text is too long for a QR code. Try a shorter value.');
+    }
+  };
+  useEffect(() => {
+    setGenerated(false);
+    setError('');
+    if (!value) {
+      const canvas = canvasRef.current;
+      if (canvas) canvas.width = canvas.height = 0;
+      return;
+    }
+    void draw();
+  }, [value]);
+  const download = () => {
+    if (!generated || !canvasRef.current) return;
+    const a = document.createElement('a');
+    a.href = canvasRef.current.toDataURL('image/png');
+    a.download = 'toolbox-qr-code.png';
+    a.click();
+  };
+  return <div className="space-y-5"><label className="block text-sm font-medium">Text or URL<input value={value} onChange={e => setValue(e.target.value)} placeholder="https://example.com" className="mt-2 h-12 w-full rounded-lg border border-input bg-background px-3 outline-none focus:border-primary" data-testid="input-qr-value" /></label>{error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert" data-testid="status-qr-error">{error}</p>}<div className="grid place-items-center rounded-2xl bg-muted p-8"><canvas ref={canvasRef} className={`size-56 max-w-full ${value ? '' : 'hidden'}`} aria-label="Generated QR code" data-testid="canvas-qr" />{!value && <div className="py-12 text-center text-sm text-muted-foreground"><QrCode className="mx-auto mb-3" />Your code will appear here</div>}</div><div className="flex gap-3"><button onClick={() => void draw()} disabled={!value.trim()} className="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-40" data-testid="button-generate-qr"><QrCode size={16} /> Generate</button>{value && <button onClick={download} disabled={!generated} className="inline-flex h-11 items-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold text-accent-foreground disabled:opacity-40" data-testid="button-download-qr"><Download size={16} /> Download PNG</button>}</div></div>;
+}
 
 function UtilityTool({ slug }: { slug: string }) {
   if (slug === 'password-generator') return <PasswordTool />; if (slug === 'qr-code-generator') return <QRTool />; if (slug === 'stopwatch' || slug === 'countdown-timer') return <TimerTool countdown={slug === 'countdown-timer'} />;
   if (slug === 'unit-converter') return <UnitTool />; return <DateTool />;
 }
-function UnitTool() { const [value, setValue] = useState(''); const [from, setFrom] = useState('km'); const [to, setTo] = useState('mi'); const factors: Record<string, number> = { km: 1, mi: 1.60934, m: .001, ft: .0003048, kg: 1, lb: .453592 }; const result = value ? (Number(value) * factors[from] / factors[to]).toFixed(4).replace(/\.?0+$/, '') : ''; return <div className="space-y-5"><div className="grid gap-4 sm:grid-cols-[1fr_auto_1fr] sm:items-end"><NumberInput label="Value" value={value} onChange={setValue} /><select value={from} onChange={e => setFrom(e.target.value)} className="h-11 rounded-lg border border-input bg-background px-3" data-testid="select-unit-from"><option value="km">Kilometres</option><option value="mi">Miles</option><option value="m">Metres</option><option value="ft">Feet</option><option value="kg">Kilograms</option><option value="lb">Pounds</option></select><select value={to} onChange={e => setTo(e.target.value)} className="h-11 rounded-lg border border-input bg-background px-3" data-testid="select-unit-to"><option value="mi">Miles</option><option value="km">Kilometres</option><option value="m">Metres</option><option value="ft">Feet</option><option value="kg">Kilograms</option><option value="lb">Pounds</option></select></div><div className="rounded-2xl bg-primary p-5 text-primary-foreground"><p className="eyebrow opacity-75">Converted value</p><p className="mt-2 text-2xl font-bold">{result || '—'}</p></div></div>; }
+function UnitTool() {
+  const [value, setValue] = useState('');
+  const [from, setFrom] = useState('km');
+  const [to, setTo] = useState('mi');
+  const units: Record<string, { category: 'distance' | 'weight'; factor: number }> = {
+    km: { category: 'distance', factor: 1 }, mi: { category: 'distance', factor: 1.60934 },
+    m: { category: 'distance', factor: .001 }, ft: { category: 'distance', factor: .0003048 },
+    kg: { category: 'weight', factor: 1 }, lb: { category: 'weight', factor: .453592 },
+  };
+  const numeric = Number(value);
+  const incompatible = Boolean(value.trim()) && units[from].category !== units[to].category;
+  const result = value.trim() && Number.isFinite(numeric) && !incompatible ? (numeric * units[from].factor / units[to].factor).toFixed(4).replace(/\.?0+$/, '') : '';
+  const message = value.trim() && !Number.isFinite(numeric) ? 'Enter a valid number.' : incompatible ? 'Choose units from the same category.' : '';
+  const options = [['km', 'Kilometres'], ['mi', 'Miles'], ['m', 'Metres'], ['ft', 'Feet'], ['kg', 'Kilograms'], ['lb', 'Pounds']];
+  return <div className="space-y-5"><div className="grid gap-4 sm:grid-cols-[1fr_auto_1fr] sm:items-end"><NumberInput label="Value" value={value} onChange={setValue} /><select value={from} onChange={e => setFrom(e.target.value)} className="h-11 rounded-lg border border-input bg-background px-3" data-testid="select-unit-from">{options.map(([unit, label]) => <option key={unit} value={unit}>{label}</option>)}</select><select value={to} onChange={e => setTo(e.target.value)} className="h-11 rounded-lg border border-input bg-background px-3" data-testid="select-unit-to">{options.map(([unit, label]) => <option key={unit} value={unit}>{label}</option>)}</select></div><div className="rounded-2xl bg-primary p-5 text-primary-foreground"><p className="eyebrow opacity-75">Converted value</p><p className="mt-2 text-2xl font-bold">{message || result || '—'}</p></div></div>;
+}
 function DateTool() { const [a, setA] = useState(''); const [b, setB] = useState(''); const days = a && b ? Math.abs(Math.round((new Date(b).getTime() - new Date(a).getTime()) / 86400000)) : null; return <div className="space-y-5"><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-medium">Start date<input type="date" value={a} onChange={e => setA(e.target.value)} className="mt-2 h-11 w-full rounded-lg border border-input bg-background px-3" data-testid="input-start-date" /></label><label className="text-sm font-medium">End date<input type="date" value={b} onChange={e => setB(e.target.value)} className="mt-2 h-11 w-full rounded-lg border border-input bg-background px-3" data-testid="input-end-date" /></label></div><div className="rounded-2xl bg-primary p-5 text-primary-foreground"><p className="eyebrow opacity-75">Difference</p><p className="mt-2 text-2xl font-bold">{days === null ? '—' : `${days} ${days === 1 ? 'day' : 'days'}`}</p></div></div>; }
 function TimerTool({ countdown }: { countdown: boolean }) { const [running, setRunning] = useState(false); const [seconds, setSeconds] = useState(countdown ? 300 : 0); const [input, setInput] = useState('5'); useEffect(() => { if (!running) return; const id = window.setInterval(() => setSeconds(s => { if (countdown && s <= 1) { setRunning(false); return 0; } return countdown ? s - 1 : s + 1; }), 1000); return () => clearInterval(id); }, [running, countdown]); const formatted = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`; return <div className="text-center"><div className="rounded-3xl bg-primary px-5 py-10 text-primary-foreground"><p className="font-mono text-6xl tracking-tight" data-testid="text-timer">{formatted}</p>{countdown && !running && <label className="mt-5 inline-flex items-center gap-2 text-sm">Minutes <input value={input} onChange={e => { const value = e.target.value; setInput(value); const minutes = Number(value); setSeconds(Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes * 60) : 0); }} type="number" min="1" step="1" className="w-20 rounded-lg bg-primary-foreground/15 px-2 py-2 text-center text-primary-foreground outline-none" data-testid="input-countdown-minutes" /></label>}</div><div className="mt-5 flex justify-center gap-3"><button onClick={() => setRunning(v => v ? false : (countdown && seconds > 0 ? true : !countdown))} disabled={countdown && seconds <= 0} className="inline-flex h-11 items-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold text-accent-foreground disabled:opacity-40" data-testid="button-toggle-timer">{running ? 'Pause' : 'Start'} <Play size={15} /></button><button onClick={() => { setRunning(false); setInput(countdown ? '5' : ''); setSeconds(countdown ? 300 : 0); }} className="inline-flex h-11 items-center gap-2 rounded-xl border border-border px-4 text-sm font-semibold hover:bg-muted" data-testid="button-reset-timer"><RotateCcw size={15} /> Reset</button></div></div>; }
 
@@ -450,8 +523,8 @@ function ToolPage() {
 
 const infoPages: Record<string, { title: string; description: string; kicker: string; intro: string; sections: [string, string][] }> = {
   about: { title: 'About ToolBox', description: 'Learn why ToolBox makes small everyday tasks simpler and more private.', kicker: 'A useful place on the internet', intro: 'ToolBox is the calm, capable utility shelf for the small jobs that interrupt your day.', sections: [['Small tools, thoughtfully made', 'We make focused tools that do one thing well: compress an image, clean up text, check JSON, or answer a practical calculation. No dashboards to learn and no account to create.'], ['Privacy is part of the product', 'When a task can happen in your browser, it should. We design local-first experiences so your files and text can stay on your device.'], ['Built for everyday people', 'ToolBox is for the person who needs an answer now, not a new workflow. Clear language, friendly errors, and results you can take with you.']] },
-  contact: { title: 'Contact ToolBox', description: 'Get in touch with the ToolBox team.', kicker: 'Say hello', intro: 'Found a rough edge or have a tool idea? We would like to hear it.', sections: [['Email', 'Send a note to hello@toolbox.example. We read every message, even if replies sometimes take a little while.'], ['Report a problem', 'Include the tool name, what you expected, and the browser you were using. Please do not send private files or sensitive information.'], ['Suggestions', 'The best suggestions are specific: a task you do often, and the tiny friction you would love to remove.']] },
-  privacy: { title: 'Privacy Policy', description: 'ToolBox privacy policy and local processing principles.', kicker: 'Privacy, plainly stated', intro: 'We believe a simple tool should not need a dossier about you.', sections: [['Local processing', 'Many ToolBox tools process input in your browser. Files selected for image tools are not uploaded to our servers. Results remain available in your current browser tab until you close it or reset.'], ['Minimal analytics', 'ToolBox may use privacy-conscious aggregate information to understand which pages are useful. We do not sell personal information or build advertising profiles.'], ['Questions', 'For privacy questions, contact hello@toolbox.example. This page is general information and not legal advice.']] },
+  contact: { title: 'Contact ToolBox', description: 'Learn how to report a ToolBox issue or suggest a new tool.', kicker: 'Say hello', intro: 'Found a rough edge or have a tool idea? Here is the information that helps us understand it.', sections: [['Support availability', 'This static ToolBox build does not collect messages or upload attachments. Use the support channel provided by the site owner when one is available.'], ['Report a problem', 'Include the tool name, what you expected, the steps that reproduce it, and the browser and device you were using. Please do not send private files or sensitive information.'], ['Suggestions', 'The best suggestions are specific: a task you do often, and the tiny friction you would love to remove.']] },
+  privacy: { title: 'Privacy Policy', description: 'ToolBox privacy policy and local processing principles.', kicker: 'Privacy, plainly stated', intro: 'We believe a simple tool should not need a dossier about you.', sections: [['Local processing', 'Many ToolBox tools process input in your browser. Files selected for image tools are not uploaded to our servers. Results remain available in your current browser tab until you close it or reset.'], ['No account tracking', 'ToolBox does not require an account and this build does not include analytics, advertising profiles, or a server-side history of your tool inputs.'], ['Questions', 'For privacy questions, use the support channel provided by the site owner. This page is general information and not legal advice.']] },
   terms: { title: 'Terms of Use', description: 'Terms for using the free ToolBox website and browser tools.', kicker: 'The short version', intro: 'Use ToolBox for useful, lawful things. Be sensible with the results.', sections: [['Your responsibility', 'You are responsible for checking outputs before relying on them, especially financial calculations, generated codes, and converted files.'], ['Availability', 'ToolBox is provided as-is and may change over time. We aim for reliable tools but cannot promise uninterrupted availability or perfect results for every input.'], ['Fair use', 'Do not misuse the site, attempt to disrupt it, or use it to process content you do not have permission to handle.']] },
   disclaimer: { title: 'Disclaimer', description: 'Important information about ToolBox results and limitations.', kicker: 'A useful reminder', intro: 'ToolBox helps with everyday tasks, but it is not a substitute for professional advice.', sections: [['Calculations', 'Calculator results are estimates and should be checked before making financial, medical, legal, or other consequential decisions.'], ['Files and conversions', 'Always keep an original copy of important files. Browser support and file formats vary between devices.'], ['No guarantees', 'We work hard to make ToolBox accurate and clear, but cannot guarantee that every result is complete, current, or suitable for a particular purpose.']] },
 };
