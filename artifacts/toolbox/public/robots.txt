@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://toolbox.example/sitemap.xml
+Sitemap: https://utility-hub.jakesolly293.workers.dev/sitemap.xml
